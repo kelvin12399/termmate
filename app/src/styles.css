@@ -33,7 +33,7 @@
   --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
   --mono: "SF Mono", ui-monospace, Menlo, monospace;
 
-  --side-w: 232px;
+  --side-w: 380px;
   --bar-h: 44px;
   --status-h: 24px;
 }
@@ -96,26 +96,33 @@ body {
   border-right: 1px solid var(--line);
 }
 
-/* 红绿灯占住左上 ~78px，所以这一行的内容从那之后开始 */
+/* 红绿灯占住左上 ~70px，再多留一点呼吸空间，标签不会贴着窗口按钮 */
 #side-top {
   flex: none;
   height: var(--bar-h);
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 6px;
-  padding: 0 8px 0 78px;
+  gap: 4px;
+  padding: 0 8px 0 132px;
 }
 
 #side-views {
-  display: flex;
-  gap: 1px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
   padding: 2px;
   background: rgba(255, 255, 255, 0.05);
   border-radius: var(--r);
 }
 
 #side-views button {
-  padding: 3px 9px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 6px;
   font: inherit;
   font-size: var(--fs-3);
   color: var(--t3);
@@ -123,6 +130,9 @@ body {
   border: none;
   border-radius: var(--r-sm);
   cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 #side-views button:hover {
   color: var(--t1);
@@ -134,8 +144,8 @@ body {
 
 button.ico {
   flex: none;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   display: grid;
   place-items: center;
   color: var(--t2);
@@ -147,6 +157,29 @@ button.ico {
 button.ico:hover {
   color: var(--t1);
   background: var(--hov);
+}
+
+#side-resizer {
+  flex: none;
+  width: 8px;
+  margin-left: -1px;
+  position: relative;
+  z-index: 5;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+}
+#side-resizer::before {
+  content: "";
+  position: absolute;
+  inset: 0 2px;
+  border-radius: 2px;
+  background: var(--line2);
+  transition: background 0.12s;
+}
+#side-resizer:hover::before,
+#side-resizer.active::before {
+  background: var(--acc);
 }
 
 #side-search-wrap {

@@ -21,6 +21,7 @@ AI 通过 MCP 直接操作这个终端：开标签页、分屏、跑命令、读
 - **MCP 双通道**：HTTP `http://127.0.0.1:7391/mcp`（只监听本机回环）+ stdio 桥（给不支持 HTTP 的客户端）
 - **审计**：`~/.daiqiao/audit.jsonl`（0600，5 MB 轮转）；记录谁（人 / 哪个客户端）在哪个会话跑了什么，凭据与敏感环境变量打码
 - **外观**：字号 9–28、等宽字体、6 套配色、行高、光标形状，改完立即生效
+- **窗口与侧栏布局记忆**：窗口尺寸、最大化状态、侧栏分割条位置都会记住；窗口缩放后侧栏按比例自适应
 - **8 种界面语言**：简体中文 / 繁體中文 / English / 日本語 / 한국어 / Deutsch / Français / Español，可在应用内切换并持久化
 - **中文/日文/韩文输入**：每个窗格挂隐形输入框承接输入法，普通字符不被全局 `preventDefault()` 截走，组字期间不会把拼音或选词按键送进 shell
 
@@ -79,13 +80,13 @@ url = "http://127.0.0.1:7391/mcp"
 
 stdio 桥只是把 JSON-RPC 转发给运行中的代敲，所以**代敲必须开着** —— 工具操作的就是那个窗口里的会话。
 
-## MCP 工具（46 个）
+## MCP 工具（48 个）
 
 - **会话/终端**：`session_list` `session_new` `session_close` `session_rename` `session_activate` `pane_split` `exec` `send_input` `read_screen` `session_info`
 - **主机**：`host_list` `host_add` `host_update` `host_remove` `host_connect` `host_exec` `host_test_connect` `ssh_config_scan` `ssh_config_import` `host_key_list` `host_key_forget`
 - **SFTP**：`sftp_list` `sftp_upload` `sftp_download` `sftp_remove` `sftp_rename` `sftp_mkdir` `sftp_copy` `sftp_open_candidates` `sftp_open_with`
 - **密钥**：`key_list` `key_import` `key_generate` `key_public` `key_rename` `key_fix_permissions` `key_remove` `key_passphrase_forget`
-- **自省/审计/外观**：`audit_list` `agent_status` `mcp_status` `appearance_get` `appearance_set`
+- **自省/审计/外观/布局**：`audit_list` `agent_status` `mcp_status` `appearance_get` `appearance_set` `layout_get` `layout_set`
 - **配置迁移**：`config_export` `config_inspect` `config_import`（MCP 导出默认不含凭据；带凭据的加密导出请在界面完成）
 
 `host_exec(host, command)` 按主机名一次执行并读回输出，自动复用同主机仍活着的 SSH 会话；批量任务直接写 shell（`rsync`、管道、循环都可以），不必拆成多个 SFTP 调用。

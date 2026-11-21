@@ -46,6 +46,7 @@ export const LOCALE_NAMES: Record<Locale, string> = {
 const BASE_EN: Record<string, string> = {
   代敲: "TermMate",
   主机: "Hosts",
+  "拖动调整侧栏宽度": "Drag to resize the sidebar",
   新建主机: "New host",
   编辑主机: "Edit host",
   "从 ~/.ssh/config 导入": "Import from ~/.ssh/config",
@@ -197,6 +198,7 @@ const BASE_EN: Record<string, string> = {
 const BASE_JA: Record<string, string> = {
   代敲: "タームメイト",
   主机: "ホスト",
+  "拖动调整侧栏宽度": "ドラッグしてサイドバーの幅を調整",
   新建主机: "新規ホスト",
   编辑主机: "ホストを編集",
   "从 ~/.ssh/config 导入": "~/.ssh/config から読み込む",

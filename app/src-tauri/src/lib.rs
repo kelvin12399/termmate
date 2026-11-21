@@ -102,6 +102,7 @@ mod keychain {
 #[allow(dead_code)]
 mod keychain_real;
 mod keys;
+mod layout;
 mod known_hosts;
 mod mcp;
 mod proto;
@@ -113,13 +114,14 @@ mod workspace;
 use proto::TermUpdate;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use term::Session;
 use workspace::{SplitDir, Workspace};
 
 pub const EVENT_TERM_UPDATE: &str = "term://update";
 pub const EVENT_TERM_EXIT: &str = "term://exit";
 pub const EVENT_WORKSPACE: &str = "workspace://changed";
+pub const EVENT_LAYOUT: &str = "layout://changed";
 /// 主机配置变了（不管是人点的还是 AI 调的），侧边栏据此刷新
 pub const EVENT_HOSTS: &str = "hosts://changed";
 pub const EVENT_KEYS: &str = "keys://changed";
@@ -495,6 +497,32 @@ fn clipboard_read_text() -> Result<String, String> {
 #[tauri::command]
 fn get_appearance() -> serde_json::Value {
     appearance::Appearance::load().to_view()
+}
+
+#[tauri::command]
+fn get_layout() -> layout::Layout {
+    layout::load()
+}
+
+/// 改布局。传进来的字段都是可选，只改给了的那几项。
+#[tauri::command]
+fn set_layout(
+    app: AppHandle,
+    window_width: Option<u32>,
+    window_height: Option<u32>,
+    window_maximized: Option<bool>,
+    side_ratio: Option<f64>,
+) -> Result<layout::Layout, String> {
+    let win = app.get_webview_window("main");
+    let l = layout::set(
+        win.as_ref(),
+        window_width,
+        window_height,
+        window_maximized,
+        side_ratio,
+    )?;
+    let _ = app.emit(EVENT_LAYOUT, l.clone());
+    Ok(l)
 }
 
 /// 改外观。传进来的字段都是可选，只改给了的那几项。
@@ -1214,6 +1242,8 @@ pub fn run() {
             clipboard_read_text,
             get_appearance,
             set_appearance,
+            get_layout,
+            set_layout,
             write_session,
             resize_session,
             redraw_session,
@@ -1254,6 +1284,19 @@ pub fn run() {
         ])
         .setup(|app| {
             let handle = app.handle().clone();
+            // 窗口在 tauri.conf.json 里是 visible:false —— 先把上次的尺寸还原回来再 show，
+            // 用户看到的第一个画面就是自己调过的窗口，不会闪一下默认 1100×720。
+            if let Some(win) = app.get_webview_window("main") {
+                layout::restore(&win);
+                let _ = win.show();
+                let win_for_events = win.clone();
+                win.on_window_event(move |e| match e {
+                    tauri::WindowEvent::Resized(_) | tauri::WindowEvent::CloseRequested { .. } => {
+                        layout::save_window_state(&win_for_events);
+                    }
+                    _ => {}
+                });
+            }
             // 内置 MCP server：和终端状态同进程，AI 直接读内存里的 grid
             mcp::spawn(handle, MCP_PORT);
             Ok(())

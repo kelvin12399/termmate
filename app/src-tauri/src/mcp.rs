@@ -21,7 +21,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 const PROTOCOL_VERSION: &str = "2025-06-18";
 const SERVER_NAME: &str = "daiqiao";
-const SERVER_VERSION: &str = "0.2.0";
+const SERVER_VERSION: &str = "0.3.0";
 
 /// MCP server 是否真的绑上了端口 —— 界面上的状态读这个，不靠猜
 pub static LISTENING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -515,6 +515,24 @@ fn tool_defs() -> Vec<Value> {
             }
         }),
         json!({
+            "name": "layout_get",
+            "description": "读当前窗口和侧栏布局：窗口宽高、是否最大化、侧栏宽度占窗口宽度的比例。",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "layout_set",
+            "description": "改窗口或侧栏布局。只传要改的字段，其余保持不动，改完立即生效。窗口宽高是普通状态的尺寸；侧栏实际宽度会被界面夹在 320–420px。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "window_width": { "type": "integer", "description": "窗口宽 px（720–7680，越界会被夹回）" },
+                    "window_height": { "type": "integer", "description": "窗口高 px（420–4320，越界会被夹回）" },
+                    "window_maximized": { "type": "boolean", "description": "是否最大化" },
+                    "side_ratio": { "type": "number", "description": "侧栏宽度占窗口宽度的比例（0.02–0.8，越界会被夹回）" }
+                }
+            }
+        }),
+        json!({
             "name": "config_export",
             "description": "把全部主机、分组和密钥引用导出成 .dqconfig 文件，不包含私钥正文或主机密码。带凭据的加密导出请在代敲界面完成，口令不经过 AI。",
             "inputSchema": {
@@ -776,6 +794,68 @@ fn tool_appearance_set(app: &AppHandle, args: &Value) -> Result<String, String> 
         a.cursor_style,
         a.language,
         if a == before { "（值没变）" } else { "界面已立即生效。" }
+    ))
+}
+
+fn tool_layout_get() -> Result<String, String> {
+    let l = crate::layout::load();
+    Ok(format!(
+        "窗口 {}×{}（普通状态）{} · 侧栏比例 {:.3}",
+        l.window_width,
+        l.window_height,
+        if l.window_maximized { " · 现在最大化" } else { "" },
+        l.side_ratio
+    ))
+}
+
+fn tool_layout_set(app: &AppHandle, args: &Value) -> Result<String, String> {
+    let req_w = args.get("window_width").and_then(|v| v.as_u64());
+    let req_h = args.get("window_height").and_then(|v| v.as_u64());
+    let req_max = args.get("window_maximized").and_then(|v| v.as_bool());
+    let req_ratio = args.get("side_ratio").and_then(|v| v.as_f64());
+    if req_w.is_none() && req_h.is_none() && req_max.is_none() && req_ratio.is_none() {
+        return Err("没传任何要改的字段。可改：window_width / window_height / window_maximized / side_ratio".into());
+    }
+
+    let win = app.get_webview_window("main");
+    let l = crate::layout::set(
+        win.as_ref(),
+        req_w.map(|v| v.min(u32::MAX as u64) as u32),
+        req_h.map(|v| v.min(u32::MAX as u64) as u32),
+        req_max,
+        req_ratio,
+    )?;
+    let _ = app.emit(crate::EVENT_LAYOUT, l.clone());
+
+    let mut notes = Vec::new();
+    if let Some(req) = req_w {
+        if req != l.window_width as u64 {
+            notes.push(format!("窗口宽 {req} → {}", l.window_width));
+        }
+    }
+    if let Some(req) = req_h {
+        if req != l.window_height as u64 {
+            notes.push(format!("窗口高 {req} → {}", l.window_height));
+        }
+    }
+    if let Some(req) = req_ratio {
+        if (req - l.side_ratio).abs() > 1e-9 {
+            notes.push(format!("侧栏比例 {req:.3} → {:.3}", l.side_ratio));
+        }
+    }
+    let note = if notes.is_empty() {
+        String::new()
+    } else {
+        format!("（{}）", notes.join("、"))
+    };
+
+    Ok(format!(
+        "已改布局{}。现在：窗口 {}×{}（普通状态）{} · 侧栏比例 {:.3}",
+        note,
+        l.window_width,
+        l.window_height,
+        if l.window_maximized { " · 现在最大化" } else { "" },
+        l.side_ratio
     ))
 }
 
@@ -1253,6 +1333,7 @@ async fn call_tool(app: &AppHandle, params: &Value, client: &str) -> Result<Valu
             | "ssh_config_scan"
             | "host_key_list"
             | "appearance_get"
+            | "layout_get"
             | "config_inspect"
             | "agent_status"
             | "mcp_status"
@@ -1325,6 +1406,12 @@ fn audit_detail(name: &str, args: &Value) -> Option<String> {
         "sftp_copy" => Some(format!("{}:{} → {}", s("host"), s("from"), s("to"))),
         "sftp_rename" => Some(format!("{}:{} → {}", s("host"), s("from"), s("to"))),
         "session_rename" => Some(format!("改名为「{}」", s("title"))),
+        "layout_set" => Some(format!(
+            "窗口 {}×{} · 侧栏 {:.2}",
+            args.get("window_width").and_then(|v| v.as_u64()).unwrap_or(0),
+            args.get("window_height").and_then(|v| v.as_u64()).unwrap_or(0),
+            args.get("side_ratio").and_then(|v| v.as_f64()).unwrap_or(0.0)
+        )),
         _ => None,
     }
 }
@@ -1366,6 +1453,8 @@ async fn call_tool_body(app: &AppHandle, name: &str, args: &Value) -> Result<Val
         "audit_list" => tool_audit_list(&args)?,
         "appearance_get" => tool_appearance_get()?,
         "appearance_set" => tool_appearance_set(app, &args)?,
+        "layout_get" => tool_layout_get()?,
+        "layout_set" => tool_layout_set(app, &args)?,
         "config_export" => tool_config_export(&args)?,
         "config_inspect" => tool_config_inspect(&args)?,
         "config_import" => tool_config_import(&args)?,

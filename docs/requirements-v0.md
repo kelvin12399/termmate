@@ -86,6 +86,9 @@
   配套 MCP `appearance_get` / `appearance_set` —— 每个人用功能都要有对应的 MCP 工具，
   否则 Agent 操作不了。越界值会被夹回并**明确告知**，主题名写错直接报错并列出可选值
   （静默退回默认会让 AI 以为改成功了）。
+- **窗口与侧栏布局记忆**：✅ 窗口尺寸、最大化状态、侧栏分割条位置存 `~/.daiqiao/layout.json`；
+  启动先还原再显示（不会闪默认尺寸），窗口缩放后侧栏按比例自适应。
+  配套 MCP `layout_get` / `layout_set` —— Agent 也能读改布局，人和 AI 看的是同一块屏。
 
 ## 6. 竞品已存在（开工前必须拆完）
 terminal-mcp · **termcp**（Go/MIT，有 Web UI）· mcp-terminal · **MyTerminal**（Rust+Tauri，Windows 终端）· DesktopCommanderMCP · interactive-process-mcp · pycharm-terminal-mcp

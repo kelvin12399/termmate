@@ -155,8 +155,31 @@
               min_font: 9,
               max_font: 28,
             };
+          if (cmd === "get_layout") return window.__DQ_LAYOUT;
+          if (cmd === "set_layout") {
+            if (typeof args.sideRatio === "number") {
+              window.__DQ_LAYOUT.side_ratio = args.sideRatio;
+            }
+            if (typeof args.windowWidth === "number") {
+              window.__DQ_LAYOUT.window_width = args.windowWidth;
+            }
+            if (typeof args.windowHeight === "number") {
+              window.__DQ_LAYOUT.window_height = args.windowHeight;
+            }
+            if (typeof args.windowMaximized === "boolean") {
+              window.__DQ_LAYOUT.window_maximized = args.windowMaximized;
+            }
+            return window.__DQ_LAYOUT;
+          }
           return null;
         },
+      };
+      // 布局回归用：先放一份已知布局，启动后必须按它还原侧栏宽度
+      window.__DQ_LAYOUT = {
+        window_width: 1100,
+        window_height: 720,
+        window_maximized: false,
+        side_ratio: 380 / 1100,
       };
     </script>
     <div id="app">
@@ -166,8 +189,8 @@
             <button data-view="hosts" class="on">主机</button>
             <button data-view="sftp">SFTP</button>
           </div>
-          <button id="side-keyvault"></button>
-          <button id="host-new"></button>
+          <button id="side-keyvault" class="ico"></button>
+          <button id="host-new" class="ico"></button>
         </div>
         <div id="side-search-wrap"><input id="side-search" type="text" /></div>
         <div id="side-body"></div>
@@ -176,6 +199,7 @@
           <button id="config-io"></button>
         </div>
       </aside>
+      <div id="side-resizer"></div>
       <!-- SFTP 面板的骨架：没有它 sftp.ts 会 return 掉（已加 ready 守卫），
            但 harness 要连带验证面板初始化不炸，所以把必需的几个元素摆上 -->
       <div id="sftp-panel" hidden>
@@ -884,6 +908,67 @@
         pass(window.__DQ_IMPORTS.length === 1, "★ 成功后不能空口令重复提交");
         window.__TAURI_INTERNALS__.invoke = originalInvoke;
         document.getElementById("config-close").click();
+
+        // ───── 侧栏布局：顶部标签不再挤压，分割条可拖、宽度记住 ─────
+        const sideResizer = document.getElementById("side-resizer");
+        pass(!!sideResizer, "侧栏有可拖动的分割条");
+        const sideTop = document.getElementById("side-top");
+        const sideTopCs = getComputedStyle(sideTop);
+        pass(
+          sideTopCs.display === "grid" &&
+            sideTopCs.gridTemplateColumns.split(" ").length === 3,
+          "顶部一行是三列网格（标签 + 两个图标），不再挤在一起"
+        );
+        const sideViews = document.getElementById("side-views");
+        const sideViewsCs = getComputedStyle(sideViews);
+        pass(
+          sideViewsCs.display === "grid" &&
+            sideViewsCs.gridTemplateColumns.split(" ").length === 2,
+          "两个视图标签等宽分列"
+        );
+        const tabBtns = sideViews.querySelectorAll("button");
+        pass(
+          Array.from(tabBtns).every((b) => getComputedStyle(b).whiteSpace === "nowrap"),
+          "★ 顶部标签不换行（不会再挤成竖排）"
+        );
+        const sideW = parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue("--side-w")
+        );
+        const expectedSideW = Math.min(
+          420,
+          Math.max(320, (380 / 1100) * window.innerWidth)
+        );
+        pass(
+          Math.abs(sideW - expectedSideW) < 1,
+          "启动时按记住的比例还原侧栏宽度"
+        );
+        sideResizer.dispatchEvent(
+          new PointerEvent("pointerdown", { button: 0, clientX: 300, bubbles: true })
+        );
+        sideResizer.dispatchEvent(
+          new PointerEvent("pointermove", { clientX: 360, bubbles: true })
+        );
+        sideResizer.dispatchEvent(
+          new PointerEvent("pointerup", { clientX: 360, bubbles: true })
+        );
+        const sideW2 = parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue("--side-w")
+        );
+        pass(Math.abs(sideW2 - 360) < 1, "拖动分割条会改变侧栏宽度");
+        const savedRatio = Number(window.__DQ_LAYOUT.side_ratio);
+        pass(
+          Number.isFinite(savedRatio) &&
+            Math.abs(savedRatio - 360 / window.innerWidth) < 0.001,
+          "拖动后把侧栏宽度比例存进后端布局"
+        );
+        emit("layout://changed", { side_ratio: 0.3 });
+        const sideW3 = parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue("--side-w")
+        );
+        pass(
+          Math.abs(sideW3 - Math.min(420, Math.max(320, 0.3 * window.innerWidth))) < 1,
+          "AI 改布局时界面跟着动"
+        );
 
         const out = document.createElement("pre");
         out.id = "result";

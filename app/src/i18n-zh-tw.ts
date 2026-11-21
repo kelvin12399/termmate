@@ -1,6 +1,7 @@
 export const ZH_TW: Record<string, string> = {
   "代敲": "代敲",
   "主机": "主機",
+  "拖动调整侧栏宽度": "拖曳調整側欄寬度",
   "新建主机": "新增主機",
   "编辑主机": "編輯主機",
   "从 ~/.ssh/config 导入": "從 ~/.ssh/config 匯入",

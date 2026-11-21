@@ -1,6 +1,7 @@
 export const DE: Record<string, string> = {
   "代敲": "TermMate",
   "主机": "Hosts",
+  "拖动调整侧栏宽度": "Ziehen, um die Seitenleiste anzupassen",
   "新建主机": "Neuer Host",
   "编辑主机": "Host bearbeiten",
   "从 ~/.ssh/config 导入": "Aus ~/.ssh/config importieren",

@@ -13,6 +13,7 @@ import {
 } from "./sidebar";
 import { Palette, type Cmd } from "./palette";
 import { setLocale, t } from "./i18n";
+import { initLayout } from "./layout";
 import "./styles.css";
 
 // ───────────────────────── 布局模型（与 Rust 侧一致）─────────────────────────
@@ -1104,6 +1105,9 @@ function updateFocusRing(): void {
 // ───────────────────────── 事件接入 ─────────────────────────
 
 async function boot(): Promise<void> {
+  // 先把窗口尺寸和侧栏宽度还原，再建终端 —— 不然首屏会按默认 1100×720 排一次版
+  await initLayout();
+
   // 先把存盘的外观读出来套上 —— 必须在建窗格之前，
   // 否则第一屏按默认字号画完，改过设置的人每次启动都要闪一下回弹。
   // （之前漏了这一步：外观存了盘但启动不读，重启就白改。）
