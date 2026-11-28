@@ -1291,8 +1291,16 @@ pub fn run() {
                 let _ = win.show();
                 let win_for_events = win.clone();
                 win.on_window_event(move |e| match e {
-                    tauri::WindowEvent::Resized(_) | tauri::WindowEvent::CloseRequested { .. } => {
+                    tauri::WindowEvent::Resized(_) => {
                         layout::save_window_state(&win_for_events);
+                    }
+                    // 关窗不是退出：红叉和系统菜单的 ⌘W(Close Window) 都走这里。
+                    // 只把窗口藏起来 —— MCP server 和终端会话继续在后台活着，
+                    // 点 Dock 图标原样回来；真正退出走 ⌘Q。
+                    tauri::WindowEvent::CloseRequested { api, .. } => {
+                        layout::save_window_state(&win_for_events);
+                        api.prevent_close();
+                        let _ = win_for_events.hide();
                     }
                     _ => {}
                 });
@@ -1301,6 +1309,20 @@ pub fn run() {
             mcp::spawn(handle, MCP_PORT);
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|handle, event| {
+            // 窗口被藏到后台之后，点 Dock 图标（或重新打开 App）要能原样回来。
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows, ..
+            } = event
+            {
+                if !has_visible_windows {
+                    if let Some(win) = handle.get_webview_window("main") {
+                        let _ = win.show();
+                        let _ = win.set_focus();
+                    }
+                }
+            }
+        });
 }

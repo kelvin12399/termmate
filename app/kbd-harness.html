@@ -466,16 +466,17 @@
         pass(ctx.hidden, "Esc 能收掉右键菜单");
         pass(window.__DQ_WRITES.length === 0, "收右键菜单时不漏 ESC 进 shell");
 
-        // ⑬【高危】⌘W 要关掉整个标签页的所有窗格（t2 是 s2|s3 分屏）
+        // ⑬【高危】⌘⇧W 要关掉整个标签页的所有窗格（t2 是 s2|s3 分屏）；
+        //    ⌘W 本身不关标签了 —— 那是系统菜单的 Close Window，由 Rust 侧改成「藏到后台」
         window.__DQ_CALLS = [];
-        key(document.body, "w", { metaKey: true });
+        key(document.body, "w", { metaKey: true, shiftKey: true });
         await new Promise((r) => setTimeout(r, 80));
         const closed = window.__DQ_CALLS.filter((c) => c.cmd === "close_session_cmd").map(
           (c) => c.args.id
         );
         pass(
           closed.includes("s2") && closed.includes("s3"),
-          `⌘W 关掉分屏标签的所有窗格（实际关了 ${JSON.stringify(closed)}）`
+          `⌘⇧W 关掉分屏标签的所有窗格（实际关了 ${JSON.stringify(closed)}）`
         );
 
         // ⑭ AI 执行态：同一会话两条并发，先结束的那条不能抹掉另一条

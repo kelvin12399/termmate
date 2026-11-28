@@ -818,7 +818,7 @@ function buildCommands(): Cmd[] {
       icon: "x",
       label: t("关闭标签页"),
       desc: t("关掉当前标签及其所有窗格"),
-      keys: "⌘W",
+      keys: "⌘⇧W",
       run: () => {
         const t = focusedTab();
         const first = t && firstSession(t.layout);
@@ -1470,7 +1470,8 @@ window.addEventListener("keydown", async (e) => {
       await copyMcp();
       return;
     }
-    if (k === "w" && !e.shiftKey) {
+    // ⌘W / 红叉 = 藏到后台（由 Rust 侧拦 CloseRequested 做），关标签页改用 ⌘⇧W
+    if (k === "w" && e.shiftKey) {
       e.preventDefault();
       await closeFocusedTab();
       return;
