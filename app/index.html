@@ -314,11 +314,11 @@
       </div>
     </div>
 
-    <!-- 外观：字号 / 字体 / 配色 / 行高 / 光标。改完立刻生效 -->
+    <!-- 设置：外观（字号/字体/配色/行高/光标）+ 版本更新 -->
     <div id="look-panel" hidden>
       <div class="drawer-head">
         <svg class="i"><use href="#i-settings" /></svg>
-        <span>外观</span>
+        <span>设置</span>
         <div style="flex: 1"></div>
         <button id="look-close" class="ico" title="关闭">
           <svg class="i"><use href="#i-x" /></svg>
@@ -373,6 +373,16 @@
             <button data-cursor="bar">竖线</button>
             <button data-cursor="underline">下划线</button>
           </div>
+        </div>
+
+        <div class="fld">
+          <label>版本</label>
+          <div class="upd-row">
+            <span id="upd-cur" class="upd-ver">—</span>
+            <button id="upd-check" class="txt">检查更新</button>
+          </div>
+          <span class="look-hint" id="upd-status"></span>
+          <button id="upd-apply" class="upd-apply" hidden>立即更新</button>
         </div>
       </div>
       <div class="drawer-foot">

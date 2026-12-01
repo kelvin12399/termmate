@@ -23,6 +23,7 @@ AI 通过 MCP 直接操作这个终端：开标签页、分屏、跑命令、读
 - **外观**：字号 9–28、等宽字体、6 套配色、行高、光标形状，改完立即生效
 - **窗口与侧栏布局记忆**：窗口尺寸、最大化状态、侧栏分割条位置都会记住；窗口缩放后侧栏按比例自适应
 - **关窗不退出**：点红叉或按 ⌘W 只是把窗口藏到后台（MCP server 与终端会话继续活着），点 Dock 图标原样回来；关标签页用 ⌘⇧W，真正退出用 ⌘Q
+- **应用内检查更新**：设置面板里「检查更新」，有新版本一键下载安装并自动重启；启动时静默查一次，有更新只在设置齿轮上点个绿点。更新源就是本仓库的 GitHub Release（`releases/latest/download/latest.json`），包体带 minisign 签名校验，签名私钥不在仓库里
 - **8 种界面语言**：简体中文 / 繁體中文 / English / 日本語 / 한국어 / Deutsch / Français / Español，可在应用内切换并持久化
 - **中文/日文/韩文输入**：每个窗格挂隐形输入框承接输入法，普通字符不被全局 `preventDefault()` 截走，组字期间不会把拼音或选词按键送进 shell
 
@@ -81,16 +82,30 @@ url = "http://127.0.0.1:7391/mcp"
 
 stdio 桥只是把 JSON-RPC 转发给运行中的代敲，所以**代敲必须开着** —— 工具操作的就是那个窗口里的会话。
 
-## MCP 工具（48 个）
+## MCP 工具（50 个）
 
 - **会话/终端**：`session_list` `session_new` `session_close` `session_rename` `session_activate` `pane_split` `exec` `send_input` `read_screen` `session_info`
 - **主机**：`host_list` `host_add` `host_update` `host_remove` `host_connect` `host_exec` `host_test_connect` `ssh_config_scan` `ssh_config_import` `host_key_list` `host_key_forget`
 - **SFTP**：`sftp_list` `sftp_upload` `sftp_download` `sftp_remove` `sftp_rename` `sftp_mkdir` `sftp_copy` `sftp_open_candidates` `sftp_open_with`
 - **密钥**：`key_list` `key_import` `key_generate` `key_public` `key_rename` `key_fix_permissions` `key_remove` `key_passphrase_forget`
-- **自省/审计/外观/布局**：`audit_list` `agent_status` `mcp_status` `appearance_get` `appearance_set` `layout_get` `layout_set`
+- **自省/审计/外观/布局/更新**：`audit_list` `agent_status` `mcp_status` `appearance_get` `appearance_set` `layout_get` `layout_set` `update_check` `update_apply`
 - **配置迁移**：`config_export` `config_inspect` `config_import`（MCP 导出默认不含凭据；带凭据的加密导出请在界面完成）
 
 `host_exec(host, command)` 按主机名一次执行并读回输出，自动复用同主机仍活着的 SSH 会话；批量任务直接写 shell（`rsync`、管道、循环都可以），不必拆成多个 SFTP 调用。
+
+## 发版（macOS）
+
+```bash
+# 版本号改好（package.json / tauri.conf.json / Cargo.toml / mcp.rs 的 SERVER_VERSION）后：
+scripts/release-macos.sh --yes
+```
+
+脚本会打签名包 → 生成 updater 产物（`.app.tar.gz` + `.sig` + `latest.json`）→ 建 DMG → 发 GitHub Release。
+
+- 签名私钥在本机 `~/.daiqiao-updater/updater.key`（**不进仓库，自己备份**）—— 丢了就再也签不出能被旧版本接受的更新包。
+- 公开仓库里只有公钥（`tauri.conf.json` 的 `plugins.updater.pubkey`），别人改得动仓库也签不出能装的包。
+- 发行渠道就是 GitHub Release：不发布新 Release，用户的「检查更新」就查不到新版本。
+- 目前只签名、**未做 Apple 公证**；别人首次安装仍需右键打开或到「系统设置 → 隐私与安全性」放行。
 
 ## 目录结构
 
@@ -100,6 +115,7 @@ app/
   src/                  # TypeScript 前端（终端渲染、侧栏、SFTP、密钥库、i18n）
   src-tauri/            # Rust：PTY/SSH/SFTP/MCP server/审计
     src/mcp.rs          # MCP 工具实现
+    src/update.rs       # 检查更新 / 自动更新（GitHub Release + minisign）
     src/bin/daiqiao-mcp.rs  # stdio 桥
 docs/requirements-v0.md # 需求与设计取舍
 ```

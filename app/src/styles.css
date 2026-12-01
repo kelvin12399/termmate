@@ -1495,6 +1495,56 @@ button.ai-copy.sm .i {
   font-size: var(--fs-3);
   color: var(--t3);
 }
+
+/* 设置面板里的版本更新一行 */
+.upd-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.upd-ver {
+  font-size: var(--fs-3);
+  color: var(--t2);
+  font-variant-numeric: tabular-nums;
+}
+.upd-row button {
+  flex: none;
+  margin-left: auto;
+}
+button.upd-apply {
+  align-self: flex-start;
+  height: 28px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: var(--fs-2);
+  font-weight: 500;
+  color: #fff;
+  background: var(--acc);
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  cursor: pointer;
+}
+button.upd-apply:hover {
+  filter: brightness(1.08);
+}
+button.upd-apply:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+/* 齿轮上「有新版本」的绿点 */
+#app-settings.has-upd {
+  position: relative;
+}
+#app-settings.has-upd::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  background: var(--grn);
+  border-radius: 50%;
+}
 .look-themes {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

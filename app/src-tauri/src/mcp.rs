@@ -21,7 +21,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 const PROTOCOL_VERSION: &str = "2025-06-18";
 const SERVER_NAME: &str = "daiqiao";
-const SERVER_VERSION: &str = "0.3.1";
+const SERVER_VERSION: &str = "0.4.0";
 
 /// MCP server 是否真的绑上了端口 —— 界面上的状态读这个，不靠猜
 pub static LISTENING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -533,6 +533,16 @@ fn tool_defs() -> Vec<Value> {
             }
         }),
         json!({
+            "name": "update_check",
+            "description": "检查有没有新版本：读 GitHub Release 上的发布信息，和当前版本比。有新版本会告诉你是哪个版本、什么时候发的。",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "update_apply",
+            "description": "下载并安装新版本，装完代敲会自己重启。没有新版本时会直接报错。注意：重启会断掉当前所有会话。",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
             "name": "config_export",
             "description": "把全部主机、分组和密钥引用导出成 .dqconfig 文件，不包含私钥正文或主机密码。带凭据的加密导出请在代敲界面完成，口令不经过 AI。",
             "inputSchema": {
@@ -857,6 +867,32 @@ fn tool_layout_set(app: &AppHandle, args: &Value) -> Result<String, String> {
         if l.window_maximized { " · 现在最大化" } else { "" },
         l.side_ratio
     ))
+}
+
+async fn tool_update_check(app: &AppHandle) -> Result<String, String> {
+    let info = crate::update::check(app).await?;
+    if let Some(err) = &info.error {
+        return Ok(format!("当前 {} · 检查更新失败：{err}", info.current));
+    }
+    Ok(if info.has_update {
+        format!(
+            "当前 {} · 有新版本 {}{}。要装就在界面上点「立即更新」，或调 update_apply。",
+            info.current,
+            info.latest.clone().unwrap_or_default(),
+            info.date
+                .as_ref()
+                .map(|d| format!("（{d} 发布）"))
+                .unwrap_or_default()
+        )
+    } else {
+        format!("当前 {} · 已经是最新版本", info.current)
+    })
+}
+
+async fn tool_update_apply(app: &AppHandle) -> Result<String, String> {
+    // 装完进程会重启，正常到不了返回这一行；出错才有返回值
+    crate::update::install(app).await?;
+    Ok("已安装新版本并重启".to_string())
 }
 
 fn tool_config_export(args: &Value) -> Result<String, String> {
@@ -1334,6 +1370,7 @@ async fn call_tool(app: &AppHandle, params: &Value, client: &str) -> Result<Valu
             | "host_key_list"
             | "appearance_get"
             | "layout_get"
+            | "update_check"
             | "config_inspect"
             | "agent_status"
             | "mcp_status"
@@ -1412,6 +1449,7 @@ fn audit_detail(name: &str, args: &Value) -> Option<String> {
             args.get("window_height").and_then(|v| v.as_u64()).unwrap_or(0),
             args.get("side_ratio").and_then(|v| v.as_f64()).unwrap_or(0.0)
         )),
+        "update_apply" => Some("下载并安装新版本，装完自动重启".to_string()),
         _ => None,
     }
 }
@@ -1455,6 +1493,8 @@ async fn call_tool_body(app: &AppHandle, name: &str, args: &Value) -> Result<Val
         "appearance_set" => tool_appearance_set(app, &args)?,
         "layout_get" => tool_layout_get()?,
         "layout_set" => tool_layout_set(app, &args)?,
+        "update_check" => tool_update_check(app).await?,
+        "update_apply" => tool_update_apply(app).await?,
         "config_export" => tool_config_export(&args)?,
         "config_inspect" => tool_config_inspect(&args)?,
         "config_import" => tool_config_import(&args)?,

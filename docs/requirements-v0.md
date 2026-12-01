@@ -89,6 +89,11 @@
 - **窗口与侧栏布局记忆**：✅ 窗口尺寸、最大化状态、侧栏分割条位置存 `~/.daiqiao/layout.json`；
   启动先还原再显示（不会闪默认尺寸），窗口缩放后侧栏按比例自适应。
   配套 MCP `layout_get` / `layout_set` —— Agent 也能读改布局，人和 AI 看的是同一块屏。
+- **应用内更新**：✅ 设置面板里「检查更新」，有新版本一键下载安装并自动重启；
+  启动静默查一次，有更新只在齿轮上点个绿点，不弹窗。配套 MCP `update_check` / `update_apply`。
+  更新源用仓库自己的 GitHub Release（`releases/latest/download/latest.json`），
+  包体带 minisign 签名校验 —— 私钥只在本机（`~/.daiqiao-updater/`），
+  仓库被改也塞不进能被装上的包。发版走 `scripts/release-macos.sh`；目前只签名、未公证。
 
 ## 6. 竞品已存在（开工前必须拆完）
 terminal-mcp · **termcp**（Go/MIT，有 Web UI）· mcp-terminal · **MyTerminal**（Rust+Tauri，Windows 终端）· DesktopCommanderMCP · interactive-process-mcp · pycharm-terminal-mcp

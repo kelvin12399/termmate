@@ -109,6 +109,7 @@ mod proto;
 mod sftp;
 mod ssh;
 mod term;
+mod update;
 mod workspace;
 
 use proto::TermUpdate;
@@ -1224,11 +1225,24 @@ fn connect_host(app: AppHandle, state: State<AppState>, key: String) -> Result<S
     spawn_ssh_tab(&app, &state, cols, rows, host)
 }
 
+/// 检查更新：读 GitHub Release 上的 latest.json，和当前版本比。
+#[tauri::command]
+async fn update_check(app: AppHandle) -> Result<update::Info, String> {
+    update::check(&app).await
+}
+
+/// 下载并安装新版本，装完自动重启。
+#[tauri::command]
+async fn update_apply(app: AppHandle) -> Result<(), String> {
+    update::install(&app).await
+}
+
 pub fn run() {
     env_logger::init();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             create_session,
@@ -1244,6 +1258,8 @@ pub fn run() {
             set_appearance,
             get_layout,
             set_layout,
+            update_check,
+            update_apply,
             write_session,
             resize_session,
             redraw_session,

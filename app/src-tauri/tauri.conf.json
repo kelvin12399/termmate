@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "代敲",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "identifier": "ai.daiqiao.terminal",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -65,5 +65,13 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/kelvin12399/termmate/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJEMUJGQTU4RkI1QzJFMjYKUldRbUxsejdXUG9iTGVQWWc5ZzFKaTA3MHRYY2J3eEpVejFvT1F4N0tYT2xnSEkvVkQ0R2xJcXgK"
+    }
   }
 }

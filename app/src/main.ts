@@ -1104,6 +1104,17 @@ function updateFocusRing(): void {
 
 // ───────────────────────── 事件接入 ─────────────────────────
 
+/** 检查更新的结果（Rust 侧 update_check 的返回） */
+interface UpdateInfo {
+  current: string;
+  latest: string | null;
+  has_update: boolean;
+  notes: string | null;
+  date: string | null;
+  /** 查不动的原因（连不上 / 仓库还没发过 Release） */
+  error: string | null;
+}
+
 async function boot(): Promise<void> {
   // 先把窗口尺寸和侧栏宽度还原，再建终端 —— 不然首屏会按默认 1100×720 排一次版
   await initLayout();
@@ -1174,6 +1185,73 @@ async function boot(): Promise<void> {
   (document.getElementById("look-close") as HTMLElement).addEventListener("click", () => {
     lookPanel.hidden = true;
   });
+
+  // 检查更新：读 GitHub Release 上的 latest.json，有新版本就在齿轮上点个绿点
+  const updCur = document.getElementById("upd-cur") as HTMLElement;
+  const updCheck = document.getElementById("upd-check") as HTMLButtonElement;
+  const updApply = document.getElementById("upd-apply") as HTMLButtonElement;
+  const updStatus = document.getElementById("upd-status") as HTMLElement;
+  const gearBtn = document.getElementById("app-settings") as HTMLElement;
+
+  async function checkUpdate(quiet: boolean): Promise<void> {
+    if (!quiet) {
+      updCheck.disabled = true;
+      updStatus.textContent = t("正在检查…");
+    }
+    try {
+      const info = await invoke<UpdateInfo>("update_check");
+      // 浏览器 harness 里没有这个命令，拿到 null 就当没这回事
+      if (!info || typeof info.current !== "string") return;
+      updCur.textContent = `v${info.current}`;
+      gearBtn.classList.toggle("has-upd", info.has_update);
+      updApply.hidden = !info.has_update;
+      if (info.has_update) {
+        updStatus.textContent = t("发现新版本 {version}", { version: info.latest ?? "" });
+      } else if (info.error) {
+        // 查不动也要把原因写出来（连不上 / 仓库还没发过 Release），
+        // 否则静默检查失败时面板上一片空白，人以为是按钮坏了
+        updStatus.textContent = t("检查更新失败：{error}", { error: info.error });
+      } else if (!quiet) {
+        updStatus.textContent = t("已是最新版本");
+      }
+    } catch (err) {
+      if (quiet) return;
+      updStatus.textContent = t("检查更新失败：{error}", { error: String(err) });
+    } finally {
+      if (!quiet) updCheck.disabled = false;
+    }
+  }
+
+  updCheck.addEventListener("click", () => void checkUpdate(false));
+  updApply.addEventListener("click", async () => {
+    updApply.disabled = true;
+    updCheck.disabled = true;
+    updStatus.textContent = t("正在下载…");
+    try {
+      // 装完 App 会自己重启，这一行正常不会返回；
+      // 真返回了说明没重启 —— 也得把按钮放开，不能锁死界面
+      await invoke("update_apply");
+      updApply.hidden = true;
+      updStatus.textContent = t("已下载，重启后生效");
+    } catch (err) {
+      updStatus.textContent = t("更新失败：{error}", { error: String(err) });
+    } finally {
+      updApply.disabled = false;
+      updCheck.disabled = false;
+    }
+  });
+  await listen<{ version: string; downloaded: number; total: number | null }>(
+    "update://progress",
+    (e) => {
+      const { downloaded, total } = e.payload;
+      updStatus.textContent =
+        total && total > 0
+          ? t("正在下载 {percent}%", { percent: Math.floor((downloaded / total) * 100) })
+          : t("正在下载…");
+    }
+  );
+  // 启动静默查一次：有新版本只在齿轮上点个绿点，不弹窗
+  void checkUpdate(true);
 
   // 字号/行高拖动时实时预览，松手才落盘 —— 拖一次写几十遍文件没必要
   const lookFont = document.getElementById("look-font") as HTMLInputElement;

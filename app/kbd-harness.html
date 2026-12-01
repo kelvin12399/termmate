@@ -171,8 +171,22 @@
             }
             return window.__DQ_LAYOUT;
           }
+          if (cmd === "update_check") return window.__DQ_UPDATE;
+          if (cmd === "update_apply") {
+            window.__DQ_UPDATE.applied = (window.__DQ_UPDATE.applied || 0) + 1;
+            return null;
+          }
           return null;
         },
+      };
+      // 检查更新回归用：默认给一个「有新版本」的返回
+      window.__DQ_UPDATE = {
+        current: "0.4.0",
+        latest: "0.4.1",
+        has_update: true,
+        notes: null,
+        date: null,
+        error: null,
       };
       // 布局回归用：先放一份已知布局，启动后必须按它还原侧栏宽度
       window.__DQ_LAYOUT = {
@@ -331,6 +345,11 @@
         <button data-cursor="block"></button><button data-cursor="bar"></button>
         <button data-cursor="underline"></button>
       </div>
+      <!-- 检查更新一行：和 index.html 保持同步，缺了 main.ts 会在查询处抛错 -->
+      <span id="upd-cur"></span>
+      <button id="upd-check"></button>
+      <span id="upd-status"></span>
+      <button id="upd-apply" hidden></button>
     </div>
     <div id="ctx-menu" hidden></div>
     <div id="term-menu" class="ctx" hidden></div>
@@ -970,6 +989,60 @@
           Math.abs(sideW3 - Math.min(420, Math.max(320, 0.3 * window.innerWidth))) < 1,
           "AI 改布局时界面跟着动"
         );
+
+        // ㉖ 检查更新：打开设置面板就能看到当前版本和新版本入口
+        document.getElementById("app-settings").click();
+        await new Promise((r) => setTimeout(r, 150));
+        const updStatus = document.getElementById("upd-status");
+        pass(document.getElementById("upd-cur").textContent === "v0.4.0", "设置面板显示当前版本");
+        pass(updStatus.textContent.includes("0.4.1"), "静默检查后显示有新版本");
+        pass(!document.getElementById("upd-apply").hidden, "有新版本时出现「立即更新」");
+        pass(
+          document.getElementById("app-settings").classList.contains("has-upd"),
+          "有新版本时齿轮上点绿点"
+        );
+
+        // 点「立即更新」要真调到后端；下载进度要写进状态文字
+        document.getElementById("upd-apply").click();
+        await new Promise((r) => setTimeout(r, 60));
+        pass((window.__DQ_UPDATE.applied || 0) === 1, "★ 点「立即更新」会调用 update_apply");
+        emit("update://progress", { version: "0.4.1", downloaded: 512, total: 1024 });
+        await new Promise((r) => setTimeout(r, 40));
+        pass(updStatus.textContent.includes("50%"), "下载进度按百分比显示");
+
+        // 已是最新版本时不该再显示更新入口
+        window.__DQ_UPDATE = {
+          current: "0.4.0",
+          latest: null,
+          has_update: false,
+          notes: null,
+          date: null,
+          error: null,
+        };
+        document.getElementById("upd-check").click();
+        await new Promise((r) => setTimeout(r, 150));
+        pass(document.getElementById("upd-apply").hidden, "没有新版本时隐藏「立即更新」");
+        pass(
+          !document.getElementById("app-settings").classList.contains("has-upd"),
+          "没有新版本时齿轮不带绿点"
+        );
+
+        // 查不动时：版本号照旧看得见，原因写清楚
+        window.__DQ_UPDATE = {
+          current: "0.4.0",
+          latest: null,
+          has_update: false,
+          notes: null,
+          date: null,
+          error: "更新源上没有找到发布记录（这个仓库还没有发过 Release）",
+        };
+        document.getElementById("upd-check").click();
+        await new Promise((r) => setTimeout(r, 150));
+        pass(
+          updStatus.textContent.includes("还没有发过 Release"),
+          "★ 查不动时面板写清原因，不留一片空白"
+        );
+        pass(document.getElementById("upd-cur").textContent === "v0.4.0", "查不动时版本号照旧显示");
 
         const out = document.createElement("pre");
         out.id = "result";
