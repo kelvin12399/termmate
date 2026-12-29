@@ -558,7 +558,7 @@ function renderTabs(): void {
     close.appendChild(icon("x", "i"));
     close.addEventListener("click", (e) => {
       e.stopPropagation();
-      void closeTab(tab);
+      void closeTabByHuman(tab);
     });
     btn.appendChild(close);
 
@@ -818,7 +818,7 @@ function buildCommands(): Cmd[] {
       icon: "x",
       label: t("关闭标签页"),
       desc: t("关掉当前标签及其所有窗格"),
-      keys: "⌘⇧W",
+      keys: "⌘W",
       run: () => {
         const t = focusedTab();
         const first = t && firstSession(t.layout);
@@ -892,9 +892,21 @@ async function closeTab(tab: Tab): Promise<void> {
   }
 }
 
+/** 人关标签（⌘W 或标签上的 ×）：关掉的是最后一个标签，窗口跟着藏到后台 ——
+ *  「关到最后没有了才退后台」，和浏览器关最后一个标签一样。
+ *  只走人点的那两条路：AI 用 session_close 关掉最后一个会话，不该把人的屏幕藏掉。 */
+async function closeTabByHuman(tab: Tab): Promise<void> {
+  const wasLast = workspace.tabs.length <= 1;
+  await closeTab(tab);
+  if (wasLast) await invoke("hide_window").catch(() => {});
+}
+
+/** ⌘W：有标签就关当前标签；关掉的是最后一个标签，窗口跟着藏到后台；
+ *  一个标签都没有时再按，也是藏窗口。 */
 async function closeFocusedTab(): Promise<void> {
   const t = focusedTab();
-  if (t) await closeTab(t);
+  if (t) await closeTabByHuman(t);
+  else await invoke("hide_window").catch(() => {});
 }
 
 async function splitFocused(direction: SplitDir): Promise<void> {
@@ -1173,6 +1185,14 @@ async function boot(): Promise<void> {
   // 主机列表变了（无论是人点的还是 AI 调的）就刷新侧边栏
   await listen("hosts://changed", () => {
     void sidebar.refresh();
+  });
+
+  // 从后台回来（点 Dock 图标）时一个标签都没有 —— 开一个新的本地终端，
+  // 别让人面对一个空窗口（关掉最后一个标签退后台之后就是这种状态）
+  await listen("app://reopen", () => {
+    if (workspace.tabs.length === 0) {
+      invoke("create_session", { cols: 120, rows: 34 }).catch(() => {});
+    }
   });
 
   // 侧栏齿轮 → 外观；MCP 胶囊 → 连接 AI 客户端
@@ -1529,6 +1549,15 @@ window.addEventListener("keydown", async (e) => {
     }
   }
 
+  // ⌘W：有标签就关当前标签，关掉最后一个标签就退后台；没标签再按也是退后台。
+  // 原生菜单的 ⌘W 已在 Rust 侧让出来（Close Window 改绑 ⌥⌘W），这里才收得到。
+  // 不看焦点在不在输入框 —— 浏览器里 ⌘W 在输入框里也是关标签。
+  if (e.metaKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === "w") {
+    e.preventDefault();
+    await closeFocusedTab();
+    return;
+  }
+
   // 全局快捷键：焦点在哪都该生效（除了输入框里，那儿 ⌘A/⌘C 归输入框）
   if (e.metaKey && !inEditable(e.target)) {
     const k = e.key.toLowerCase();
@@ -1546,12 +1575,6 @@ window.addEventListener("keydown", async (e) => {
     if (k === "c" && e.shiftKey) {
       e.preventDefault();
       await copyMcp();
-      return;
-    }
-    // ⌘W / 红叉 = 藏到后台（由 Rust 侧拦 CloseRequested 做），关标签页改用 ⌘⇧W
-    if (k === "w" && e.shiftKey) {
-      e.preventDefault();
-      await closeFocusedTab();
       return;
     }
     if (k === "d") {

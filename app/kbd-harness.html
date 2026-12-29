@@ -485,17 +485,107 @@
         pass(ctx.hidden, "Esc 能收掉右键菜单");
         pass(window.__DQ_WRITES.length === 0, "收右键菜单时不漏 ESC 进 shell");
 
-        // ⑬【高危】⌘⇧W 要关掉整个标签页的所有窗格（t2 是 s2|s3 分屏）；
-        //    ⌘W 本身不关标签了 —— 那是系统菜单的 Close Window，由 Rust 侧改成「藏到后台」
+        // ⑬【高危】⌘W 关掉整个标签页的所有窗格（t2 是 s2|s3 分屏）——
+        //    原生菜单的 ⌘W 已在 Rust 侧让出来，按键真的到前端
         window.__DQ_CALLS = [];
-        key(document.body, "w", { metaKey: true, shiftKey: true });
+        key(document.body, "w", { metaKey: true });
         await new Promise((r) => setTimeout(r, 80));
         const closed = window.__DQ_CALLS.filter((c) => c.cmd === "close_session_cmd").map(
           (c) => c.args.id
         );
         pass(
           closed.includes("s2") && closed.includes("s3"),
-          `⌘⇧W 关掉分屏标签的所有窗格（实际关了 ${JSON.stringify(closed)}）`
+          `⌘W 关掉分屏标签的所有窗格（实际关了 ${JSON.stringify(closed)}）`
+        );
+        pass(
+          !window.__DQ_CALLS.some((c) => c.cmd === "hide_window"),
+          "★ 还有标签时 ⌘W 只关标签，不藏窗口"
+        );
+
+        // ⑬b 焦点在输入框里 ⌘W 也关标签（和浏览器一致，不像别的全局键被输入框吃掉）
+        window.__DQ_CALLS = [];
+        key(document.getElementById("side-search"), "w", { metaKey: true });
+        await new Promise((r) => setTimeout(r, 80));
+        pass(
+          window.__DQ_CALLS.some((c) => c.cmd === "close_session_cmd") &&
+            !window.__DQ_CALLS.some((c) => c.cmd === "hide_window"),
+          "焦点在输入框里 ⌘W 照样关标签"
+        );
+
+        // ⑬c 一个标签都不剩：⌘W 才把窗口藏到后台（调 hide_window），不再乱关会话
+        emit("workspace://changed", { tabs: [], active_tab: null, focused: null });
+        await new Promise((r) => setTimeout(r, 80));
+        window.__DQ_CALLS = [];
+        key(document.body, "w", { metaKey: true });
+        await new Promise((r) => setTimeout(r, 80));
+        pass(
+          window.__DQ_CALLS.some((c) => c.cmd === "hide_window") &&
+            !window.__DQ_CALLS.some((c) => c.cmd === "close_session_cmd"),
+          "★ 没有标签时 ⌘W 藏窗口，不乱关会话"
+        );
+        emit("workspace://changed", fakeWorkspace);
+        await new Promise((r) => setTimeout(r, 80));
+
+        // ⑬d 只剩最后一个标签：⌘W 关掉它，窗口跟着藏到后台（先关会话、再藏窗口）
+        emit("workspace://changed", {
+          tabs: [{ id: "t1", title: "本地终端", layout: { kind: "leaf", session: "s1" } }],
+          active_tab: "t1",
+          focused: "s1",
+        });
+        await new Promise((r) => setTimeout(r, 80));
+        window.__DQ_CALLS = [];
+        key(document.body, "w", { metaKey: true });
+        await new Promise((r) => setTimeout(r, 80));
+        pass(
+          JSON.stringify(window.__DQ_CALLS.map((c) => c.cmd)) ===
+            JSON.stringify(["close_session_cmd", "hide_window"]),
+          `★ 关掉最后一个标签那一下就退后台（实际 ${JSON.stringify(window.__DQ_CALLS.map((c) => c.cmd))}）`
+        );
+
+        // 标签上的 × 关最后一个标签：同样退后台；关的不是最后一个：窗口不动
+        emit("workspace://changed", {
+          tabs: [{ id: "t1", title: "本地终端", layout: { kind: "leaf", session: "s1" } }],
+          active_tab: "t1",
+          focused: "s1",
+        });
+        await new Promise((r) => setTimeout(r, 80));
+        window.__DQ_CALLS = [];
+        document.querySelector("#tabs .tab-close").click();
+        await new Promise((r) => setTimeout(r, 80));
+        pass(
+          window.__DQ_CALLS.some((c) => c.cmd === "close_session_cmd") &&
+            window.__DQ_CALLS.some((c) => c.cmd === "hide_window"),
+          "★ 标签上的 × 关掉最后一个标签也退后台"
+        );
+        emit("workspace://changed", fakeWorkspace);
+        await new Promise((r) => setTimeout(r, 80));
+        window.__DQ_CALLS = [];
+        document.querySelector("#tabs .tab-close").click();
+        await new Promise((r) => setTimeout(r, 80));
+        pass(
+          window.__DQ_CALLS.some((c) => c.cmd === "close_session_cmd") &&
+            !window.__DQ_CALLS.some((c) => c.cmd === "hide_window"),
+          "标签上的 × 关的不是最后一个标签，窗口不藏"
+        );
+
+        // ⑬e 退后台后回来（点 Dock）：一个标签都没有 → 自动开一个新终端；有标签就不开
+        emit("workspace://changed", { tabs: [], active_tab: null, focused: null });
+        await new Promise((r) => setTimeout(r, 80));
+        window.__DQ_CALLS = [];
+        emit("app://reopen", {});
+        await new Promise((r) => setTimeout(r, 80));
+        pass(
+          window.__DQ_CALLS.some((c) => c.cmd === "create_session"),
+          "★ 退后台后回来没标签，自动开一个本地终端"
+        );
+        emit("workspace://changed", fakeWorkspace);
+        await new Promise((r) => setTimeout(r, 80));
+        window.__DQ_CALLS = [];
+        emit("app://reopen", {});
+        await new Promise((r) => setTimeout(r, 80));
+        pass(
+          !window.__DQ_CALLS.some((c) => c.cmd === "create_session"),
+          "回来时已有标签，不乱开新终端"
         );
 
         // ⑭ AI 执行态：同一会话两条并发，先结束的那条不能抹掉另一条

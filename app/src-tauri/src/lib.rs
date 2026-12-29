@@ -115,6 +115,7 @@ mod workspace;
 use proto::TermUpdate;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, State};
 use term::Session;
 use workspace::{SplitDir, Workspace};
@@ -123,6 +124,7 @@ pub const EVENT_TERM_UPDATE: &str = "term://update";
 pub const EVENT_TERM_EXIT: &str = "term://exit";
 pub const EVENT_WORKSPACE: &str = "workspace://changed";
 pub const EVENT_LAYOUT: &str = "layout://changed";
+pub const EVENT_REOPEN: &str = "app://reopen";
 /// 主机配置变了（不管是人点的还是 AI 调的），侧边栏据此刷新
 pub const EVENT_HOSTS: &str = "hosts://changed";
 pub const EVENT_KEYS: &str = "keys://changed";
@@ -1237,10 +1239,121 @@ async fn update_apply(app: AppHandle) -> Result<(), String> {
     update::install(&app).await
 }
 
+/// 把主窗口藏到后台 —— 红叉、菜单 Close Window、⌘W 关到最后一个标签都走这里。
+/// 只是藏起来：App、MCP server、终端会话都继续活着，点 Dock 图标原样回来。
+fn hide_main_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        layout::save_window_state(&win);
+        let _ = win.hide();
+    }
+}
+
+#[tauri::command]
+fn hide_window(app: AppHandle) {
+    hide_main_window(&app);
+}
+
+/// 自己装一套菜单，结构照搬 Tauri 默认菜单，只改一件事：
+/// 「Close Window」换成普通菜单项，绑 ⌥⌘W。
+///
+/// 默认菜单里的 Close Window 是预定义项，muda 在 macOS 上把 ⌘W 写死在它身上
+///（predefined.rs 里 `CloseWindow => CMD+W`，没有参数可关）—— 按键先被原生菜单
+/// 吃掉直接走关窗，前端根本收不到。⌘W 要留给前端关标签页：有标签就关标签，
+/// 一个标签都不剩才把窗口藏到后台。
+fn build_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let pkg = app.package_info();
+    let config = app.config();
+    let about = AboutMetadata {
+        name: Some(pkg.name.clone()),
+        version: Some(pkg.version.to_string()),
+        copyright: config.bundle.copyright.clone(),
+        authors: config.bundle.publisher.clone().map(|p| vec![p]),
+        ..Default::default()
+    };
+
+    let app_menu = Submenu::with_items(
+        app,
+        pkg.name.clone(),
+        true,
+        &[
+            &PredefinedMenuItem::about(app, None, Some(about))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::services(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::quit(app, None)?,
+        ],
+    )?;
+    let file_menu = Submenu::with_items(
+        app,
+        "File",
+        true,
+        &[&MenuItem::with_id(
+            app,
+            "close_window.file",
+            "Close Window",
+            true,
+            Some("CmdOrCtrl+Alt+W"),
+        )?],
+    )?;
+    let edit_menu = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+    let view_menu = Submenu::with_items(
+        app,
+        "View",
+        true,
+        &[&PredefinedMenuItem::fullscreen(app, None)?],
+    )?;
+    let window_menu = Submenu::with_items(
+        app,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(
+                app,
+                "close_window.window",
+                "Close Window",
+                true,
+                Some("CmdOrCtrl+Alt+W"),
+            )?,
+        ],
+    )?;
+    let help_menu = Submenu::new(app, "Help", true)?;
+
+    Menu::with_items(
+        app,
+        &[&app_menu, &file_menu, &edit_menu, &view_menu, &window_menu, &help_menu],
+    )
+}
+
 pub fn run() {
     env_logger::init();
 
     tauri::Builder::default()
+        .menu(build_menu)
+        .on_menu_event(|app, event| {
+            // 菜单里的 Close Window（⌥⌘W）：和红叉一样只藏窗口，不退出
+            if event.id().as_ref().starts_with("close_window") {
+                hide_main_window(app);
+            }
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::default())
@@ -1252,6 +1365,7 @@ pub fn run() {
             close_session_cmd,
             mcp_info,
             set_window_title,
+            hide_window,
             clipboard_write_text,
             clipboard_read_text,
             get_appearance,
@@ -1338,6 +1452,9 @@ pub fn run() {
                         let _ = win.show();
                         let _ = win.set_focus();
                     }
+                    // 前端收到后：一个标签都没有就开一个新的本地终端 ——
+                    // 关掉最后一个标签退后台之后，回来不该是个空窗口
+                    let _ = handle.emit(EVENT_REOPEN, ());
                 }
             }
         });
