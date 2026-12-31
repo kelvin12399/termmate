@@ -118,6 +118,8 @@ function isBuiltin(cp: number): boolean {
 export interface Metrics {
   cols: number;
   rows: number;
+  /** 这次量尺寸有没有重建画布（像素尺寸变了）。重建会清空已画好的内容，调用方要整屏重画 */
+  reset: boolean;
 }
 
 export class TerminalView {
@@ -218,11 +220,18 @@ export class TerminalView {
 
     const cssW = Math.ceil(this.cols * this.cellW);
     const cssH = this.rows * this.cellH;
-    this.canvas.width = Math.ceil(cssW * this.dpr);
-    this.canvas.height = Math.ceil(cssH * this.dpr);
+    const pxW = Math.ceil(cssW * this.dpr);
+    const pxH = Math.ceil(cssH * this.dpr);
+    // 给 width / height 赋值（哪怕赋的是同一个数）都会把画布清空。
+    // 只有像素尺寸真的变了才动它，否则保留已经画好的内容。
+    const reset = this.canvas.width !== pxW || this.canvas.height !== pxH;
+    if (reset) {
+      this.canvas.width = pxW;
+      this.canvas.height = pxH;
+    }
     this.canvas.style.width = `${cssW}px`;
     this.canvas.style.height = `${cssH}px`;
-    return { cols: this.cols, rows: this.rows };
+    return { cols: this.cols, rows: this.rows, reset };
   }
 
   applyUpdate(u: TermUpdate): void {

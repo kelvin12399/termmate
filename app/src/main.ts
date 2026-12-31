@@ -437,22 +437,39 @@ function createPane(session: string): Pane {
   return pane;
 }
 
+/** 动画帧最多等这么久。WKWebView 在窗口被藏起来、被整个挡住、锁屏或屏幕休眠时不派发动画帧，
+ *  有时还会把已经申请的那一帧直接丢掉。只靠 rAF，「已排队」的标记会永远卡住，
+ *  这个窗格就再也不重画 —— 会话明明是好的，人看到的却是一块空白、打字没有回显。 */
+const FRAME_FALLBACK_MS = 250;
+
+function drawFrame(pane: Pane): void {
+  if (pane.full) {
+    pane.full = false;
+    pane.dirty.clear();
+    pane.view.render();
+  } else if (pane.dirty.size > 0) {
+    const rows = [...pane.dirty];
+    pane.dirty.clear();
+    pane.view.renderRows(rows);
+  }
+}
+
 function scheduleFrame(pane: Pane): void {
   if (pane.queued) return;
   pane.queued = true;
-  requestAnimationFrame(() => {
+  let timer = 0;
+  let done = false;
+  // rAF 和定时器谁先到谁画，另一个到了就直接作废
+  const run = () => {
+    if (done) return;
+    done = true;
+    window.clearTimeout(timer);
     pane.queued = false;
     if (!pane.el.isConnected) return;
-    if (pane.full) {
-      pane.full = false;
-      pane.dirty.clear();
-      pane.view.render();
-    } else if (pane.dirty.size > 0) {
-      const rows = [...pane.dirty];
-      pane.dirty.clear();
-      pane.view.renderRows(rows);
-    }
-  });
+    drawFrame(pane);
+  };
+  timer = window.setTimeout(run, FRAME_FALLBACK_MS);
+  requestAnimationFrame(run);
 }
 
 // ───────────────────────── 尺寸同步 ─────────────────────────
@@ -474,16 +491,20 @@ function fitPane(session: string, force = false): void {
   if (rect.width < 8 || rect.height < 8) return;
 
   const m = pane.view.fit(rect.width - 8, rect.height - 6);
-  // force：外观改了字号/行高，行列数可能没变但每个格子的尺寸变了，
-  // 必须整屏重画，否则画面还是老字号的位图。
-  if (!force && m.cols === pane.cols && m.rows === pane.rows) return;
+  const sizeChanged = m.cols !== pane.cols || m.rows !== pane.rows;
+  // force：外观改了字号/行高，行列数可能没变但每个格子的尺寸变了；
+  // reset：画布刚被重建（换了屏幕、缩放比变了），旧内容已经没了。
+  // 这两种情况行列数没变也必须整屏重画；其余情况尺寸没变就什么都不用做 ——
+  // 工作区每刷新一次都会走到这里，以前顺手把画布清空却不重画，终端就成了一块空白。
+  if (!force && !sizeChanged && !m.reset) return;
   pane.cols = m.cols;
   pane.rows = m.rows;
 
-  // 换了尺寸就先把已有内容整屏重画一遍（pane 刚挂到 DOM 时尤其必要），
+  // 先把已有内容整屏重画一遍（pane 刚挂到 DOM 时尤其必要），
   // 再让后端按新尺寸重排 —— 不等后者，免得出现一片空白
   pane.full = true;
   scheduleFrame(pane);
+  if (!sizeChanged) return;
   if (session === workspace.focused) syncStatusRight();
   invoke("resize_session", { id: session, cols: m.cols, rows: m.rows }).catch(() => {});
 }
@@ -623,6 +644,16 @@ function renderWorkspace(): void {
     return;
   }
   buildLayout(active.layout, stageEl);
+
+  // 刚搬回 DOM 的窗格整屏重画一遍：离开 DOM 期间画布内容不保证还在
+  const mounted = new Set<string>();
+  collectSessions(active.layout, mounted);
+  for (const sid of mounted) {
+    const p = panes.get(sid);
+    if (!p) continue;
+    p.full = true;
+    scheduleFrame(p);
+  }
 
   // 挂回 DOM 之后再量尺寸；还没拿到过内容的 pane 主动要一次整屏
   for (const sid of needed) {
@@ -1349,20 +1380,45 @@ async function boot(): Promise<void> {
     }
   });
 
-  // 窗口被遮挡时 WKWebView 不跑 rAF，画布会停在旧帧；回到前台先整屏重画
-  const repaintAll = () => {
-    for (const pane of panes.values()) {
+  // 窗口被挡住 / 藏到后台时 WKWebView 不跑 rAF，画布会停在旧帧，还可能被系统回收成空白：
+  // 回到前台先把挂着的窗格整屏重画。
+  // sync：同时向后端对一次工作区、要一次整屏 —— 后台期间最后几条事件可能没送到，
+  // 前端手里的状态会停在旧的（标签不高亮、焦点指着已经关掉的会话 → 打字没地方去）。
+  const repaintAll = (sync: boolean) => {
+    for (const [sid, pane] of panes) {
+      if (!pane.el.isConnected) continue;
       pane.full = true;
       scheduleFrame(pane);
+      if (sync) invoke("redraw_session", { id: sid }).catch(() => {});
     }
+    if (!sync) return;
+    invoke<Workspace>("get_workspace")
+      .then((w) => {
+        if (JSON.stringify(w) === JSON.stringify(workspace)) return;
+        workspace = w;
+        renderWorkspace();
+        updateFocusRing();
+        sidebar.markConnected(new Set(workspace.tabs.map((t) => t.title)));
+      })
+      .catch(() => {});
   };
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) repaintAll();
+    if (!document.hidden) repaintAll(true);
   });
   window.addEventListener("focus", () => {
-    repaintAll();
+    repaintAll(true);
     focusTerminalInput();
   });
+  // 画布在后台期间被系统清空不会有任何事件可听；页面可见时定期补一帧整屏兜底（很便宜）
+  window.setInterval(() => {
+    if (document.hidden) return;
+    for (const pane of panes.values()) {
+      if (pane.el.isConnected && !pane.queued) {
+        pane.full = true;
+        scheduleFrame(pane);
+      }
+    }
+  }, 5000);
 
   // 浮层收掉、或者焦点被浏览器挪到 body/按钮上时，把键盘带回终端。
   // 延迟到下一拍再判断，避免把刚要进搜索框的焦点抢回来。

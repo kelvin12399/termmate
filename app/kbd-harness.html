@@ -61,6 +61,10 @@
         active_tab: "t2",
         focused: "s3",
       };
+      // 后台标签里系统不派发动画帧（rAF 不回调），画面相关的测试会挂住：
+      // 测试台统一把 rAF 换成定时器；要模拟「帧被丢掉」的测试会临时再换掉它。
+      window.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 16);
+
       window.__TAURI_INTERNALS__ = {
         transformCallback: (cb) => {
           const id = Math.random();
@@ -1133,6 +1137,103 @@
           "★ 查不动时面板写清原因，不留一片空白"
         );
         pass(document.getElementById("upd-cur").textContent === "v0.4.0", "查不动时版本号照旧显示");
+
+        // ── 画面：工作区刷新 / 丢帧 / 回到前台 ──
+        // 真实症状：终端放着放着就整块空白、打字没回显，只能关掉标签重开。
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const canvases = () => [...document.querySelectorAll("#stage canvas")];
+        // 数画布上有多少像素不是底色（右下角一定是空的，拿它当底色）
+        const ink = (c) => {
+          if (!c || !c.width || !c.height) return 0;
+          const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+          const bg = [d[d.length - 4], d[d.length - 3], d[d.length - 2]];
+          let n = 0;
+          for (let i = 0; i < d.length; i += 4) {
+            if (d[i] !== bg[0] || d[i + 1] !== bg[1] || d[i + 2] !== bg[2]) n++;
+          }
+          return n;
+        };
+        const line = (row, text) => ({
+          row,
+          runs: [{ col: 0, text, fg: 0xc5c8c6, bg: 0x151618, flags: 0 }],
+        });
+        const upd = (session, full, lines) => ({
+          session,
+          full,
+          cols: 80,
+          rows: 24,
+          lines,
+          cursor: { row: 1, col: 5, visible: true, shape: 0 },
+          title: null,
+        });
+
+        // 当前标签是 t2（s2 / s3 分屏）。给 s3 发一条整屏，哪块画布变了就是它
+        const before = canvases().map(ink);
+        emit("term://update", upd("s3", true, [line(0, "HELLO"), line(1, "WORLD")]));
+        await wait(350);
+        const after = canvases().map(ink);
+        const idx = after.findIndex((v, i) => v !== before[i]);
+        pass(
+          after.length === 2 && idx >= 0,
+          "★ 分屏两个窗格都有画布，s3 的更新画到了它自己的画布上"
+        );
+        const c3 = canvases()[idx];
+        const n1 = ink(c3);
+        pass(n1 > 0, "★ 收到整屏更新后画布上有内容");
+
+        // 任何一次工作区刷新（AI 开关 SSH 标签、改名、切回标签…）都会重新量尺寸；
+        // 重量尺寸不能把已经画好的内容清掉
+        emit("workspace://changed", fakeWorkspace);
+        await wait(450);
+        const n2 = ink(canvases()[idx]);
+        pass(n2 > 0 && Math.abs(n2 - n1) <= n1 * 0.02, "★ 工作区刷新后画面还在（没有变空白）");
+
+        // 系统把动画帧丢了（窗口被挡住 / 藏到后台 / 屏幕休眠时 WKWebView 就会这样）：
+        // rAF 永远不回调，更新仍然要能画出来
+        const realRaf = window.requestAnimationFrame;
+        window.requestAnimationFrame = () => 0;
+        emit("term://update", upd("s3", false, [line(2, "AFTER-DROP")]));
+        await wait(450);
+        const n3 = ink(c3);
+        pass(n3 > n2, "★ 动画帧被丢掉后，更新仍能画出来（兜底定时器）");
+        emit("term://update", upd("s3", false, [line(3, "AGAIN")]));
+        await wait(450);
+        pass(ink(c3) > n3, "★ 丢过一帧之后还能继续画（排队标记没有卡死）");
+        window.requestAnimationFrame = realRaf;
+
+        // 页面重新可见 / 窗口拿到焦点：向后端对一次工作区 + 要一次整屏，
+        // 别让画面和状态停在后台期间的旧样子（标签不高亮、焦点指着已关掉的会话 → 打字没地方去）
+        Object.defineProperty(document, "hidden", { get: () => true, configurable: true });
+        window.__DQ_CALLS = [];
+        document.dispatchEvent(new Event("visibilitychange"));
+        await wait(60);
+        pass(
+          !window.__DQ_CALLS.some((c) => c.cmd === "redraw_session"),
+          "页面不可见时不白要整屏"
+        );
+        Object.defineProperty(document, "hidden", { get: () => false, configurable: true });
+        window.__DQ_CALLS = [];
+        document.dispatchEvent(new Event("visibilitychange"));
+        await wait(120);
+        const rs = window.__DQ_CALLS.filter((c) => c.cmd === "redraw_session")
+          .map((c) => c.args.id)
+          .sort();
+        pass(
+          JSON.stringify(rs) === JSON.stringify(["s2", "s3"]),
+          "★ 回到可见时挂着的窗格各要一次整屏（s2、s3）"
+        );
+        pass(
+          window.__DQ_CALLS.some((c) => c.cmd === "get_workspace"),
+          "★ 回到可见时向后端对一次工作区"
+        );
+        window.__DQ_CALLS = [];
+        window.dispatchEvent(new Event("focus"));
+        await wait(80);
+        pass(
+          window.__DQ_CALLS.some((c) => c.cmd === "get_workspace"),
+          "★ 窗口拿到焦点时也对一次工作区"
+        );
+        delete document.hidden;
 
         const out = document.createElement("pre");
         out.id = "result";
